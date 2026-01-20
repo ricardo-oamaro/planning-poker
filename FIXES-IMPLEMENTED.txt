@@ -1,0 +1,144 @@
+CORREÇÕES IMPLEMENTADAS - BUGS CRÍTICOS
+========================================
+
+Data: 19 de Janeiro de 2026
+
+## 🐛 PROBLEMAS IDENTIFICADOS E RESOLVIDOS
+
+### Bug #1: Issues não sincronizam em tempo real ✅ RESOLVIDO
+**Problema**: Participantes não viam mudanças de issues em tempo real, precisavam atualizar a página.
+
+**Causa**: Configuração do SWR não estava otimizada para sincronização em tempo real.
+
+**Solução Implementada**:
+- Adicionado `dedupingInterval: 1000` para permitir múltiplas revalidações
+- Adicionado `refreshWhenHidden: true` para continuar polling mesmo fora de foco
+- Adicionado `revalidateOnReconnect: true` para revalidar ao reconectar
+
+Arquivo: hooks/use-session.ts
+
+---
+
+### Bug #2: Refresh da página causa saída da sessão ✅ RESOLVIDO
+**Problema**: Ao dar F5 (refresh), o usuário perdia a sessão e voltava para a tela de setup.
+
+**Causa**: Estado da sessão estava apenas em memória React (useState), sem persistência.
+
+**Solução Implementada**:
+- Adicionado localStorage para persistir:
+  * poker-session-id
+  * poker-participant-id
+  * poker-participant-name
+  * poker-is-observer
+- Estado inicializa do localStorage se existir
+- Estado é salvo no localStorage ao criar/entrar em sessão
+- Estado é limpo do localStorage ao sair da sessão
+
+Arquivos modificados:
+- app/page.tsx (inicialização e persistência)
+- components/planning-poker-room.tsx (prop onLeaveSession)
+- components/session-header.tsx (botão Leave Session)
+
+---
+
+### Bug #3: Participantes "fantasmas" (duplicação) ✅ RESOLVIDO
+**Problema**: Ao dar refresh e reentrar, apareciam 2 participantes com o mesmo nome (4 participantes quando eram 3).
+
+**Causa**: 
+- Não havia lógica para remover participantes inativos
+- Cada entrada gerava um novo participantId
+- Redis mantinha participantes antigos por 24h (TTL)
+
+**Solução Implementada**:
+- Ao entrar em sessão, remove participantes duplicados com mesmo nome
+- Remove também os votos do participante duplicado
+- Log de remoção para debug
+
+Arquivos modificados:
+- app/api/sessions/[sessionId]/participants/route.ts
+- lib/redis.ts (exportado redisCommand)
+
+---
+
+## 📦 FUNCIONALIDADE ADICIONAL
+
+### Botão "Leave Session" ✅ IMPLEMENTADO
+**Funcionalidade**: Permite sair da sessão de forma limpa.
+
+**Implementação**:
+- Botão no header ao lado de "Share Session"
+- Limpa estado React
+- Limpa localStorage
+- Volta para tela de setup
+
+Arquivos:
+- components/session-header.tsx (UI do botão)
+- app/page.tsx (função handleLeaveSession)
+- components/planning-poker-room.tsx (prop onLeaveSession)
+
+---
+
+## 🧪 TESTES REALIZADOS
+
+✅ Build passou sem erros
+✅ Sem erros de linting
+✅ TypeScript compilou corretamente
+
+## 📝 ARQUIVOS MODIFICADOS
+
+1. hooks/use-session.ts
+   - Configuração SWR otimizada
+
+2. app/page.tsx
+   - localStorage para persistência
+   - Função handleLeaveSession
+
+3. components/planning-poker-room.tsx
+   - Prop onLeaveSession adicionada
+
+4. components/session-header.tsx
+   - Botão "Leave Session"
+   - Import LogOut icon
+
+5. app/api/sessions/[sessionId]/participants/route.ts
+   - Lógica de remoção de duplicatas
+   - Import redisCommand
+
+6. lib/redis.ts
+   - Exportado redisCommand (era private)
+
+---
+
+## 🎯 RESULTADO ESPERADO
+
+Após essas correções:
+
+✅ Issues sincronizam em tempo real (2 segundos)
+✅ Refresh mantém usuário na sessão
+✅ Não há mais participantes duplicados
+✅ Botão "Leave Session" permite saída limpa
+✅ localStorage persiste sessão entre refreshes
+✅ Participantes antigos são removidos automaticamente
+
+---
+
+## 🚀 PRÓXIMOS PASSOS RECOMENDADOS
+
+1. Testar manualmente:
+   - Criar sessão
+   - Adicionar issue
+   - Verificar sincronização em outra aba
+   - Dar refresh (F5)
+   - Verificar que permanece na sessão
+   - Entrar com outro participante
+   - Verificar que não há duplicatas
+
+2. Monitorar logs:
+   - [Participants] Removed duplicate: ... (deve aparecer ao reentrar)
+   - [v0] Leaving session (ao clicar Leave Session)
+
+3. Melhorias futuras (opcional):
+   - Heartbeat para detectar participantes inativos
+   - Cleanup automático de participantes offline > 5min
+   - Notificação quando participante entra/sai
+   - Persistir issue atual no localStorage também

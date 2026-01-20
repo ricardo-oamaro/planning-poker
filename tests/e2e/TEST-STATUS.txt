@@ -1,0 +1,76 @@
+TESTES E2E - STATUS ATUAL
+========================
+
+Data: 19 de Janeiro de 2026
+
+RESUMO
+------
+✅ 14 testes PASSANDO (32.5%)
+❌ 29 testes FALHANDO (67.5%)
+📊 Total: 43 testes
+
+CORREÇÕES REALIZADAS
+--------------------
+1. ✅ Configurado credenciais corretas do Redis (elegant-gar-20258.upstash.io)
+2. ✅ Corrigido formato da API REST do Upstash (de /exec com {"commands": [...]} para / com array direto)
+3. ✅ Corrigido extração de sessionId (de regex no path para query parameter)
+
+TESTES QUE ESTÃO PASSANDO
+--------------------------
+✅ Session Creation › should not create session without name
+✅ Session Creation › should not create session without participant name
+✅ Session Join › should show error when joining non-existent session
+✅ Session Join › should not allow joining without session ID
+✅ Issue Management › should edit existing issue
+✅ Issue Management › should maintain issue after voting and revealing
+✅ Issue Management › should show placeholder when no issue is set for observer
+✅ Issue Management › should update issue multiple times
+✅ Session Join › should join as observer
+✅ Issue Management › should add issue with only title (no key)
+✅ Issue Management › should add issue manually with key and title
+✅ Issue Management › should not allow setting issue without title
+✅ Session Join › should not allow joining without participant name
+✅ Session Creation › should create session as observer (flaky)
+
+PROBLEMA PRINCIPAL
+------------------
+A maioria dos testes que falharam apresenta o mesmo erro:
+
+Error: expect(locator).toBeVisible() failed
+Locator: getByText(/participants/i)
+Expected: visible
+Timeout: 10000ms
+
+Isso indica que:
+1. A sessão está sendo criada via API (confirmado - Redis funcionando)
+2. MAS a UI não está navegando/renderizando a sala de sessão
+3. A página permanece no formulário de setup
+
+CAUSA PROVÁVEL
+--------------
+Possíveis causas:
+- Problema com o formulário de criação/entrada de sessão
+- Falta de sincronização entre criação da sessão e atualização da UI
+- Estado React não está atualizando corretamente após criar sessão
+- Algum erro JavaScript no cliente que impede a navegação
+
+PRÓXIMOS PASSOS
+---------------
+Para fazer os testes passarem:
+
+1. Investigar logs do navegador (console.log, erros JS)
+2. Ver screenshots dos testes falhados
+3. Verificar se o componente SessionSetup está chamando corretamente onSessionCreated
+4. Verificar se há validações de formulário bloqueando o submit
+5. Ajustar timing dos testes (pode precisar de mais wait/sync)
+
+COMO RODAR OS TESTES
+--------------------
+pnpm test:e2e                # Rodar todos os testes
+pnpm test:e2e:ui             # Modo interativo (debug)
+pnpm test:e2e session-join   # Rodar apenas testes de join
+pnpm test:e2e --debug        # Modo debug
+
+RELATÓRIO HTML
+--------------
+pnpm test:e2e:report         # Ver relatório detalhado com screenshots

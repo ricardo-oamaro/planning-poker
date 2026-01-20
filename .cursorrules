@@ -1,0 +1,12 @@
+Regras do repositório (Cursor)
+
+1) Testes unitários (obrigatório quando aplicável)
+- Para toda nova implementação/mudança de comportamento (feature, bugfix, refactor com impacto), criar/atualizar testes unitários cobrindo casos principais e bordas.
+- Infraestrutura de testes: Jest + React Testing Library configurados.
+- Rodar `pnpm test` para executar testes e `pnpm test:coverage` para verificar cobertura.
+- Meta de cobertura: mínimo 75% (lines/statements/functions/branches) no core (`app/api`, `lib` exceto `redis.ts`).
+- Se não for aplicável (ex.: mudança puramente visual/CSS, copy, ajustes sem lógica), declarar explicitamente no PR/commit por que não há testes.
+
+2) Proibido criar documentação sem solicitação
+- NÃO criar arquivos de documentação/markdown (qualquer *.md) e NÃO criar pastas/arquivos de docs.
+- Só criar/alterar documentação/markdown se o usuário solicitar explicitamente.
