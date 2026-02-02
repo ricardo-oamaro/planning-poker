@@ -7,6 +7,7 @@ interface Session {
   id: string
   name: string
   createdAt: number
+  creatorId?: string
   currentIssue: {
     key: string
     summary: string
@@ -14,6 +15,24 @@ interface Session {
   } | null
   estimationType: "fibonacci" | "hours"
   votesRevealed: boolean
+  jiraContext?: {
+    parent: {
+      key: string
+      summary: string
+      description?: string
+    }
+    subtasks: Array<{
+      key: string
+      summary: string
+      description?: string
+      currentOriginalEstimateMinutes?: number
+    }>
+  }
+  activeWorkItemKey?: string
+  workItemEstimates?: Record<string, {
+    originalEstimateMinutes: number
+    computedAt: number
+  }>
 }
 
 interface Vote {
@@ -109,7 +128,7 @@ export function useSession(sessionId: string | null) {
   }, [sessionId, mutate])
 
   const updateSession = useCallback(
-    async (updates: Partial<Session>) => {
+    async (updates: Partial<Session> & { participantId?: string }) => {
       if (!sessionId) return
 
       console.log("[v0] Updating session:", updates)

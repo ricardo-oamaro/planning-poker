@@ -182,7 +182,7 @@ export function PlanningPokerRoom({
   }
 
   const handleSaveEstimate = async () => {
-    if (!session.activeWorkItemKey) return
+    if (!session || !session.activeWorkItemKey) return
 
     const recommendedMinutes = computeRecommendedMinutes(votes)
     if (recommendedMinutes === null) {
@@ -210,7 +210,7 @@ export function PlanningPokerRoom({
   }
 
   const handleApplyToJira = async () => {
-    if (!session.workItemEstimates || Object.keys(session.workItemEstimates).length === 0) {
+    if (!session || !session.workItemEstimates || Object.keys(session.workItemEstimates).length === 0) {
       alert("No estimates to apply")
       return
     }
