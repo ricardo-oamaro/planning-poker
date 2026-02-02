@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react"
 import { Card } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Button } from "@/components/ui/button"
 import { EstimationCards } from "@/components/estimation-cards"
 import { ParticipantsList } from "@/components/participants-list"
 import { JiraIntegration } from "@/components/jira-integration"
@@ -10,8 +11,9 @@ import { SessionControls } from "@/components/session-controls"
 import { SessionHeader } from "@/components/session-header"
 import { CurrentIssueInput } from "@/components/current-issue-input"
 import { CurrentIssueDisplay } from "@/components/current-issue-display"
-import { Users, BarChart3 } from "lucide-react"
+import { Users, BarChart3, Upload, Save } from "lucide-react"
 import { useSession } from "@/hooks/use-session"
+import { computeRecommendedMinutes, formatJiraOriginalEstimate } from "@/lib/jira"
 
 export type EstimationType = "fibonacci" | "hours"
 
@@ -28,6 +30,22 @@ export interface JiraIssue {
   summary: string
   description?: string
   estimate?: string
+}
+
+export interface JiraSubtask {
+  key: string
+  summary: string
+  description?: string
+  currentOriginalEstimateMinutes?: number
+}
+
+export interface JiraIssueTree {
+  parent: {
+    key: string
+    summary: string
+    description?: string
+  }
+  subtasks: JiraSubtask[]
 }
 
 interface PlanningPokerRoomProps {
@@ -60,6 +78,12 @@ export function PlanningPokerRoom({
   } = useSession(sessionId)
 
   const [selectedCard, setSelectedCard] = useState<string | null>(null)
+  const [jiraCredentials, setJiraCredentials] = useState<{
+    jiraUrl: string
+    email: string
+    apiToken: string
+  } | null>(null)
+  const [isApplyingEstimates, setIsApplyingEstimates] = useState(false)
 
   useEffect(() => {
     console.log("[v0] Joining session as:", { participantId, participantName, isObserver })
@@ -131,8 +155,103 @@ export function PlanningPokerRoom({
 
   const handleIssueSelect = async (issue: JiraIssue) => {
     console.log("[v0] Issue selected from Jira:", issue)
-    await updateSession({ currentIssue: issue })
+    await updateSession({ currentIssue: issue, participantId })
     await resetVotes()
+  }
+
+  const handleIssueTreeSelect = async (tree: JiraIssueTree) => {
+    console.log("[v0] Issue tree selected:", tree)
+    await updateSession({
+      jiraContext: tree,
+      participantId,
+    })
+  }
+
+  const handleSubtaskSelect = async (subtask: JiraSubtask) => {
+    console.log("[v0] Subtask selected:", subtask)
+    await updateSession({
+      currentIssue: {
+        key: subtask.key,
+        summary: subtask.summary,
+        description: subtask.description,
+      },
+      activeWorkItemKey: subtask.key,
+      participantId,
+    })
+    await resetVotes()
+  }
+
+  const handleSaveEstimate = async () => {
+    if (!session.activeWorkItemKey) return
+
+    const recommendedMinutes = computeRecommendedMinutes(votes)
+    if (recommendedMinutes === null) {
+      alert("No valid numeric votes to compute estimate")
+      return
+    }
+
+    const updatedEstimates = {
+      ...session.workItemEstimates,
+      [session.activeWorkItemKey]: {
+        originalEstimateMinutes: recommendedMinutes,
+        computedAt: Date.now(),
+      },
+    }
+
+    await updateSession({
+      workItemEstimates: updatedEstimates,
+      participantId,
+    })
+
+    console.log("[v0] Saved estimate:", {
+      key: session.activeWorkItemKey,
+      minutes: recommendedMinutes,
+    })
+  }
+
+  const handleApplyToJira = async () => {
+    if (!session.workItemEstimates || Object.keys(session.workItemEstimates).length === 0) {
+      alert("No estimates to apply")
+      return
+    }
+
+    if (!jiraCredentials) {
+      alert("Jira credentials are required. Please configure Jira integration first.")
+      return
+    }
+
+    const updates = Object.entries(session.workItemEstimates).map(([issueKey, estimate]) => ({
+      issueKey,
+      originalEstimateMinutes: estimate.originalEstimateMinutes,
+    }))
+
+    setIsApplyingEstimates(true)
+    try {
+      const response = await fetch("/api/jira/bulk-estimate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...jiraCredentials,
+          updates,
+        }),
+      })
+
+      if (response.ok) {
+        const result = await response.json()
+        const message = `Applied ${result.updated.length} estimates to Jira.${
+          result.failed.length > 0 ? `\n\nFailed: ${result.failed.map((f: any) => f.issueKey).join(", ")}` : ""
+        }`
+        alert(message)
+      } else {
+        const error = await response.json()
+        alert(`Error: ${error.error || "Failed to apply estimates"}`)
+      }
+    } catch (error) {
+      console.error("[v0] Error applying estimates:", error)
+      alert("Failed to apply estimates to Jira")
+    } finally {
+      setIsApplyingEstimates(false)
+    }
   }
 
   const handleIssueUpdate = async (issue: { key: string; summary: string; description?: string } | null) => {
@@ -244,24 +363,52 @@ export function PlanningPokerRoom({
                 <h3 className="text-xl font-semibold">Results</h3>
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {votes.map((vote) => (
-                  <div key={vote.participantId} className="bg-secondary p-4 rounded-lg text-center">
-                    <div className="text-3xl font-bold text-primary mb-1">{vote.value}</div>
-                    <div className="text-sm text-muted-foreground">{vote.participantName}</div>
-                  </div>
-                ))}
+                {votes
+                  .slice()
+                  .sort((a, b) => a.participantName.localeCompare(b.participantName))
+                  .map((vote) => (
+                    <div key={vote.participantId} className="bg-secondary p-4 rounded-lg text-center">
+                      <div className="text-3xl font-bold text-primary mb-1">{vote.value}</div>
+                      <div className="text-sm text-muted-foreground">{vote.participantName}</div>
+                    </div>
+                  ))}
               </div>
               <div className="mt-4 pt-4 border-t">
-                <div className="text-center">
-                  <p className="text-sm text-muted-foreground mb-1">Average</p>
-                  <p className="text-2xl font-bold text-primary">
-                    {(() => {
-                      const numericVotes = votes.map((v) => Number.parseFloat(v.value)).filter((v) => !isNaN(v))
-                      if (numericVotes.length === 0) return "N/A"
-                      const avg = numericVotes.reduce((a, b) => a + b, 0) / numericVotes.length
-                      return avg.toFixed(1)
-                    })()}
-                  </p>
+                <div className="text-center space-y-3">
+                  <div>
+                    <p className="text-sm text-muted-foreground mb-1">Average</p>
+                    <p className="text-2xl font-bold text-primary">
+                      {(() => {
+                        const numericVotes = votes.map((v) => Number.parseFloat(v.value)).filter((v) => !isNaN(v))
+                        if (numericVotes.length === 0) return "N/A"
+                        const avg = numericVotes.reduce((a, b) => a + b, 0) / numericVotes.length
+                        return avg.toFixed(1)
+                      })()}
+                    </p>
+                  </div>
+
+                  {session.estimationType === "hours" && (() => {
+                    const recommendedMinutes = computeRecommendedMinutes(votes)
+                    if (recommendedMinutes !== null) {
+                      return (
+                        <div className="space-y-2">
+                          <div className="p-3 bg-muted rounded-lg">
+                            <p className="text-sm text-muted-foreground mb-1">Recommended Estimate</p>
+                            <p className="text-xl font-bold text-primary">
+                              {formatJiraOriginalEstimate(recommendedMinutes)}
+                            </p>
+                          </div>
+                          {isCreator && session.activeWorkItemKey && (
+                            <Button onClick={handleSaveEstimate} variant="outline" size="sm" className="w-full">
+                              <Save className="h-4 w-4 mr-2" />
+                              Save Estimate for {session.activeWorkItemKey}
+                            </Button>
+                          )}
+                        </div>
+                      )
+                    }
+                    return null
+                  })()}
                 </div>
               </div>
             </Card>
@@ -279,8 +426,41 @@ export function PlanningPokerRoom({
             <ParticipantsList participants={participants} votesRevealed={session.votesRevealed} />
           </Card>
 
+          {/* Saved Estimates */}
+          {isCreator && session.workItemEstimates && Object.keys(session.workItemEstimates).length > 0 && (
+            <Card className="p-6">
+              <h3 className="text-lg font-semibold mb-4">Saved Estimates</h3>
+              <div className="space-y-2 mb-4">
+                {Object.entries(session.workItemEstimates).map(([key, estimate]) => (
+                  <div key={key} className="flex items-center justify-between p-2 bg-muted rounded">
+                    <span className="text-sm font-medium">{key}</span>
+                    <span className="text-sm text-muted-foreground">
+                      {formatJiraOriginalEstimate(estimate.originalEstimateMinutes)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <Button
+                onClick={handleApplyToJira}
+                disabled={isApplyingEstimates}
+                className="w-full"
+                size="sm"
+              >
+                <Upload className="h-4 w-4 mr-2" />
+                {isApplyingEstimates ? "Applying..." : "Apply to Jira"}
+              </Button>
+            </Card>
+          )}
+
           {/* Jira Integration */}
-          {!isObserver && <JiraIntegration onIssueSelect={handleIssueSelect} />}
+          {isCreator && (
+            <JiraIntegration
+              onIssueSelect={handleIssueSelect}
+              onIssueTreeSelect={handleIssueTreeSelect}
+              onSubtaskSelect={handleSubtaskSelect}
+              onCredentialsSet={setJiraCredentials}
+            />
+          )}
         </div>
       </div>
     </div>

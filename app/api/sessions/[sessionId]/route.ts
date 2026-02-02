@@ -51,14 +51,17 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     const updates = await request.json()
 
-    // Verificar permissão para atualizar currentIssue
-    if (updates.currentIssue !== undefined) {
+    // Verificar permissão para atualizar campos protegidos (creator-only)
+    const creatorOnlyFields = ['currentIssue', 'jiraContext', 'activeWorkItemKey', 'workItemEstimates']
+    const hasCreatorOnlyUpdate = creatorOnlyFields.some(field => updates[field] !== undefined)
+    
+    if (hasCreatorOnlyUpdate) {
       const session = await getSession(sessionId)
       const requestParticipantId = updates.participantId ? sanitizeInput(updates.participantId, 50) : undefined
       
       if (session?.creatorId && session.creatorId !== requestParticipantId) {
         return NextResponse.json(
-          { error: "Only the session creator can update issues" }, 
+          { error: "Only the session creator can update this field" }, 
           { status: 403 }
         )
       }
@@ -86,6 +89,61 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     if (updates.votesRevealed !== undefined) {
       sanitizedUpdates.votesRevealed = Boolean(updates.votesRevealed)
+    }
+
+    if (updates.jiraContext !== undefined) {
+      if (updates.jiraContext === null) {
+        sanitizedUpdates.jiraContext = null
+      } else if (typeof updates.jiraContext === "object") {
+        sanitizedUpdates.jiraContext = {
+          parent: {
+            key: sanitizeInput(updates.jiraContext.parent?.key || "", 50),
+            summary: sanitizeInput(updates.jiraContext.parent?.summary || "", 500),
+            description: sanitizeInput(updates.jiraContext.parent?.description || "", 2000),
+          },
+          subtasks: Array.isArray(updates.jiraContext.subtasks)
+            ? updates.jiraContext.subtasks.map((st: any) => ({
+                key: sanitizeInput(st.key || "", 50),
+                summary: sanitizeInput(st.summary || "", 500),
+                description: sanitizeInput(st.description || "", 2000),
+                currentOriginalEstimateMinutes:
+                  typeof st.currentOriginalEstimateMinutes === "number"
+                    ? st.currentOriginalEstimateMinutes
+                    : undefined,
+              }))
+            : [],
+        }
+      }
+    }
+
+    if (updates.activeWorkItemKey !== undefined) {
+      if (updates.activeWorkItemKey === null) {
+        sanitizedUpdates.activeWorkItemKey = null
+      } else if (typeof updates.activeWorkItemKey === "string") {
+        sanitizedUpdates.activeWorkItemKey = sanitizeInput(updates.activeWorkItemKey, 50)
+      }
+    }
+
+    if (updates.workItemEstimates !== undefined) {
+      if (updates.workItemEstimates === null) {
+        sanitizedUpdates.workItemEstimates = null
+      } else if (typeof updates.workItemEstimates === "object") {
+        const sanitizedEstimates: Record<string, { originalEstimateMinutes: number; computedAt: number }> = {}
+        for (const [key, value] of Object.entries(updates.workItemEstimates)) {
+          if (
+            value &&
+            typeof value === "object" &&
+            typeof (value as any).originalEstimateMinutes === "number" &&
+            typeof (value as any).computedAt === "number"
+          ) {
+            sanitizedEstimates[sanitizeInput(key, 50)] = {
+              originalEstimateMinutes: (value as any).originalEstimateMinutes,
+              computedAt: (value as any).computedAt,
+            }
+          }
+        }
+        sanitizedUpdates.workItemEstimates = sanitizedEstimates
+      }
     }
 
     await updateSession(sessionId, sanitizedUpdates)

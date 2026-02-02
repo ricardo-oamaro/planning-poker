@@ -56,7 +56,7 @@ export async function redisCommand(command: string[], args: Record<string, any> 
     }
 
     const data = await response.json()
-    return data?.result ?? data
+    return data?.result !== undefined ? data.result : data
   } catch (error) {
     console.error("[Redis] Command failed:", error)
     throw error
@@ -208,6 +208,24 @@ export interface Session {
   } | null
   estimationType: "fibonacci" | "hours"
   votesRevealed: boolean
+  jiraContext?: {
+    parent: {
+      key: string
+      summary: string
+      description?: string
+    }
+    subtasks: Array<{
+      key: string
+      summary: string
+      description?: string
+      currentOriginalEstimateMinutes?: number
+    }>
+  }
+  activeWorkItemKey?: string
+  workItemEstimates?: Record<string, {
+    originalEstimateMinutes: number
+    computedAt: number
+  }>
 }
 
 export interface Vote {
